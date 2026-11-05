@@ -211,7 +211,9 @@
       thanks: 'Thank you', submittedT: 'Your forms were submitted', yourTherapist: 'Your therapist', received: who => `${who} has received them. You can close this page.`,
       supportT: 'Support is available right now', support1: 'Your therapist will see your answers, but not immediately. If you are thinking about harming yourself or feel unsafe:',
       support988: 'Call or text 9-8-8', support988b: ' — Suicide Crisis Helpline, available across Canada at any hour.',
-      support911: 'Call 911', support911b: ' or go to the nearest emergency department if you are in immediate danger.'
+      support911: 'Call 911', support911b: ' or go to the nearest emergency department if you are in immediate danger.',
+      downloadCopy: 'Download your signed consent form (PDF)', copyNote: 'Save it now: for your privacy, this link cannot open your forms again later.',
+      preparing: 'Preparing…', copyFailed: 'The PDF could not be created. Please check your internet connection and try again, or ask your therapist for a copy.'
     },
     tr: {
       pageTitle: 'Danışan formları', loading: 'Formlarınız yükleniyor…',
@@ -244,7 +246,9 @@
       thanks: 'Teşekkürler', submittedT: 'Formlarınız gönderildi', yourTherapist: 'Terapistiniz', received: who => `${who} formlarınızı aldı. Bu sayfayı kapatabilirsiniz.`,
       supportT: 'Şu anda destek alabilirsiniz', support1: 'Terapistiniz yanıtlarınızı görecek, ancak hemen değil. Kendinize zarar vermeyi düşünüyorsanız ya da kendinizi güvende hissetmiyorsanız:',
       support988: "9-8-8'i arayın ya da mesaj gönderin", support988b: ' — Kanada genelinde günün her saati ulaşılabilen İntihar Kriz Hattı.',
-      support911: "911'i arayın", support911b: ' ya da hemen tehlikedeyseniz en yakın acil servise gidin.'
+      support911: "911'i arayın", support911b: ' ya da hemen tehlikedeyseniz en yakın acil servise gidin.',
+      downloadCopy: 'İmzalı onam formunu indir (PDF)', copyNote: 'Şimdi kaydedin: gizliliğiniz için bu bağlantı formlarınızı daha sonra tekrar açamaz.',
+      preparing: 'Hazırlanıyor…', copyFailed: 'PDF oluşturulamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin ya da terapistinizden bir kopya isteyin.'
     }
   };
   let LANG = 'en', L = I18N.en;
@@ -382,6 +386,296 @@
       box.textContent = L.dobNoMatch;
       box.hidden = false; btn.disabled = false;
     });
+  }
+
+
+  /* ---------- Signed consent copy for the client (consent only: no scale answers, no intake) ---------- */
+  // Built in the browser right after submitting, from what the client just signed. The stored record
+  // cannot be read back through this link, so the copy is offered only on the thank-you screen.
+  let pdfUnicodeFont = null, pdfItalicFonts = null;
+  let lastSubmitted = null;
+  const TR_MAP = { 'ç':'c','Ç':'C','ğ':'g','Ğ':'G','ı':'i','İ':'I','ö':'o','Ö':'O','ş':'s','Ş':'S','ü':'u','Ü':'U' };
+
+  function toAscii(str){
+    return (str||'').replace(/[çÇğĞıİöÖşŞüÜ]/g, ch => TR_MAP[ch] || ch);
+  }
+
+  function arrayBufferToBinaryString(buffer){
+    let binary = '';
+    const bytes = new Uint8Array(buffer);
+    const chunk = 0x8000;
+    for(let i=0;i<bytes.length;i+=chunk){
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i+chunk));
+    }
+    return binary;
+  }
+
+  function pdfSafeText(str){
+    return toAscii(String(str == null ? '' : str))
+      .replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/•/g, '-').replace(/…/g, '...').replace(/ /g, ' ')
+      .replace(/[^\x09\x0A\x20-\x7E¡-ÿ]/g, '?');
+  }
+
+  function consentHtmlToBlocks(html){
+    const root = new DOMParser().parseFromString('<div>' + sanitizeConsentHtml(html) + '</div>', 'text/html').body.firstChild;
+    const blocks = [];
+    // Inline text of one block as styled runs: { text, b, i, u, size }
+    const runsOf = (el, st, out) => {
+      el.childNodes.forEach(ch => {
+        if(ch.nodeType === 3){ if(ch.nodeValue) out.push({ ...st, text: ch.nodeValue.replace(/\s+/g, ' ') }); return; }
+        if(ch.nodeType !== 1) return;
+        const tag = ch.tagName;
+        if(tag === 'BR'){ out.push({ ...st, text: '\n' }); return; }
+        if(tag === 'UL' || tag === 'OL') return; // nested lists are handled as their own blocks
+        const next = { ...st };
+        if(tag === 'STRONG' || tag === 'B') next.b = true;
+        if(tag === 'EM' || tag === 'I') next.i = true;
+        if(tag === 'U') next.u = true;
+        if(tag === 'SPAN' && ch.getAttribute('data-size')) next.size = ch.getAttribute('data-size');
+        runsOf(ch, next, out);
+      });
+      return out;
+    };
+    const push = (type, el, prefix) => {
+      const runs = runsOf(el, {}, []);
+      const text = runs.map(r => r.text).join('').trim();
+      if(!text) return;
+      if(prefix) runs.unshift({ text: prefix });
+      blocks.push({ type, text: (prefix || '') + text, runs });
+    };
+    const visit = (el) => {
+      el.childNodes.forEach(ch => {
+        if(ch.nodeType === 3){ const t = ch.nodeValue.trim(); if(t) blocks.push({ type:'p', text:t, runs:[{ text:t }] }); return; }
+        if(ch.nodeType !== 1) return;
+        const tag = ch.tagName;
+        if(/^H[1-4]$/.test(tag)) push('h', ch);
+        else if(tag === 'UL' || tag === 'OL'){
+          let n = 0;
+          ch.querySelectorAll(':scope > li').forEach(li => {
+            n++;
+            push('li', li, tag === 'OL' ? `${n}. ` : '• ');
+            li.querySelectorAll(':scope > ul, :scope > ol').forEach(sub => visit({ childNodes: [sub] }));
+          });
+        }
+        else if(tag === 'TABLE'){
+          ch.querySelectorAll('tr').forEach(tr => {
+            const t = Array.from(tr.querySelectorAll('td,th')).map(c => c.textContent.trim()).filter(Boolean).join(' — ');
+            if(t) blocks.push({ type:'p', text:t, runs:[{ text:t }] });
+          });
+        }
+        else{
+          // A paragraph that is entirely bold is treated as a heading.
+          const onlyBold = ch.children.length === 1 && /^(STRONG|B)$/.test(ch.children[0].tagName) && ch.children[0].textContent.trim() === ch.textContent.trim();
+          push(onlyBold ? 'h' : 'p', ch);
+        }
+      });
+    };
+    visit(root);
+    return blocks;
+  }
+
+  async function loadPdfUnicodeFont(){
+    if(pdfUnicodeFont !== null) return pdfUnicodeFont;
+    try{
+      const base = 'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/';
+      const [regular, bold] = await Promise.all(['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'].map(async f=>{
+        const res = await fetch(base + f);
+        if(!res.ok) throw new Error('font');
+        return btoa(arrayBufferToBinaryString(await res.arrayBuffer()));
+      }));
+      pdfUnicodeFont = { regular, bold };
+    }catch(e){
+      console.warn('PDF yazı tipi yüklenemedi, sade karakterlerle devam ediliyor', e);
+      pdfUnicodeFont = false;
+    }
+    return pdfUnicodeFont;
+  }
+
+  async function loadPdfItalicFonts(){
+    if(pdfItalicFonts !== null) return pdfItalicFonts;
+    try{
+      const base = 'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/';
+      const [italic, bolditalic] = await Promise.all(['DejaVuSans-Oblique.ttf', 'DejaVuSans-BoldOblique.ttf'].map(async f=>{
+        const res = await fetch(base + f);
+        if(!res.ok) throw new Error('font');
+        return btoa(arrayBufferToBinaryString(await res.arrayBuffer()));
+      }));
+      pdfItalicFonts = { italic, bolditalic };
+    }catch(e){ console.warn('İtalik yazı tipi yüklenemedi', e); pdfItalicFonts = false; }
+    return pdfItalicFonts;
+  }
+
+  async function makePdfWriter(opts){
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit:'mm', format:'letter' });
+    const font = await loadPdfUnicodeFont();
+    let family = 'helvetica';
+    let T = pdfSafeText;
+    let hasItalic = true; // the built-in font has italics; the Unicode font loads them only when needed
+    if(font){
+      hasItalic = false;
+      if(opts && opts.italic){
+        const it = await loadPdfItalicFonts();
+        if(it){
+          doc.addFileToVFS('DejaVuSans-Oblique.ttf', it.italic); doc.addFont('DejaVuSans-Oblique.ttf', 'DejaVu', 'italic');
+          doc.addFileToVFS('DejaVuSans-BoldOblique.ttf', it.bolditalic); doc.addFont('DejaVuSans-BoldOblique.ttf', 'DejaVu', 'bolditalic');
+          hasItalic = true;
+        }
+      }
+      doc.addFileToVFS('DejaVuSans.ttf', font.regular); doc.addFont('DejaVuSans.ttf', 'DejaVu', 'normal');
+      doc.addFileToVFS('DejaVuSans-Bold.ttf', font.bold); doc.addFont('DejaVuSans-Bold.ttf', 'DejaVu', 'bold');
+      family = 'DejaVu';
+      T = s => String(s == null ? '' : s);
+    }
+    const M = 18, W = 215.9 - 2*M, BOTTOM = 262;
+    let y = M + 2;
+    const w = {
+      doc,
+      ensure(h){ if(y + h > BOTTOM){ doc.addPage(); y = M + 2; } },
+      text(str, o){
+        o = o || {};
+        const size = o.size || 10.5, indent = o.indent || 0;
+        doc.setFont(family, o.bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(o.color == null ? 30 : o.color);
+        const lh = size * 0.3528 * 1.38;
+        T(str).split('\n').forEach(part=>{
+          doc.splitTextToSize(part || ' ', W - indent).forEach(line=>{ w.ensure(lh); doc.text(line, M + indent, y + lh*0.78); y += lh; });
+        });
+        y += (o.gap == null ? 2.2 : o.gap);
+      },
+      // Styled text: runs of { text, b, i, u, size } wrapped word by word.
+      rich(runs, o){
+        o = o || {};
+        const base = o.size || 10.5, indent = o.indent || 0, maxW = W - indent;
+        const ptOf = r => r.size === 's' ? base * 0.82 : r.size === 'l' ? base * 1.18 : r.size === 'xl' ? base * 1.45 : base;
+        const styleOf = r => { const b = o.bold || r.b, i = hasItalic && r.i; return b && i ? 'bolditalic' : b ? 'bold' : i ? 'italic' : 'normal'; };
+        const tokens = [];
+        runs.forEach(r => {
+          const pt = ptOf(r), style = styleOf(r);
+          T(r.text).split(/(\n|\s+)/).forEach(part => {
+            if(!part) return;
+            if(part === '\n'){ tokens.push({ nl: true }); return; }
+            const s = /^\s+$/.test(part) ? ' ' : part;
+            doc.setFont(family, style); doc.setFontSize(pt);
+            tokens.push({ s, pt, style, u: !!r.u, space: s === ' ', w: doc.getTextWidth(s) });
+          });
+        });
+        let line = [], lineW = 0;
+        const flush = ()=>{
+          while(line.length && line[line.length-1].space) line.pop();
+          const pt = line.length ? Math.max(...line.map(t => t.pt)) : base;
+          const lh = pt * 0.3528 * 1.38;
+          w.ensure(lh);
+          let x = M + indent;
+          const by = y + lh * 0.78;
+          line.forEach(t => {
+            doc.setFont(family, t.style); doc.setFontSize(t.pt); doc.setTextColor(30);
+            doc.text(t.s, x, by);
+            if(t.u){ doc.setDrawColor(30); doc.setLineWidth(0.2); doc.line(x, by + 0.7, x + t.w, by + 0.7); }
+            x += t.w;
+          });
+          y += lh; line = []; lineW = 0;
+        };
+        tokens.forEach(t => {
+          if(t.nl){ flush(); return; }
+          if(t.space && !line.length) return;
+          if(!t.space && line.length && lineW + t.w > maxW) flush();
+          line.push(t); lineW += t.w;
+        });
+        if(line.length) flush();
+        y += (o.gap == null ? 2.2 : o.gap);
+      },
+      space(h){ y += h; },
+      rule(){ w.ensure(5); doc.setDrawColor(205); doc.line(M, y, M + W, y); y += 4; },
+      image(dataUrl, widthMm){
+        try{
+          const props = doc.getImageProperties(dataUrl);
+          const h = widthMm * props.height / props.width;
+          w.ensure(h + 2);
+          doc.addImage(dataUrl, 'PNG', M, y, widthMm, h);
+          y += h + 1.5;
+        }catch(e){ console.error('İmza görseli eklenemedi', e); w.text('[signature image unavailable]', { size:9, color:120 }); }
+      },
+      footers(label, pageFmt){
+        const n = doc.getNumberOfPages();
+        for(let i = 1; i <= n; i++){
+          doc.setPage(i); doc.setFont(family, 'normal'); doc.setFontSize(8); doc.setTextColor(125);
+          doc.text(T(`${label} — ${pageFmt ? pageFmt(i, n) : `Page ${i} of ${n}`}`), M, 271);
+        }
+      }
+    };
+    return w;
+  }
+
+  function loadJsPdf(){
+    if(window.jspdf) return Promise.resolve();
+    return new Promise((resolve, reject)=>{
+      const sc = document.createElement('script');
+      sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      sc.onload = ()=> window.jspdf ? resolve() : reject(new Error('jspdf'));
+      sc.onerror = ()=> reject(new Error('jspdf'));
+      document.head.appendChild(sc);
+    });
+  }
+
+  const CONSENT_PDF_TEXT = {
+    en: { agreement: 'Agreement and signature', guardian: 'Parent / guardian', client: 'Client', name: 'Name',
+          relOf: r => ` (${r} of the client)`, clientNameBy: "Client's name as entered by the signer", signedEl: 'Signed electronically',
+          typed: ' (signature adopted by typing the name)', record: 'Electronic record', therapist: 'Therapist', submitted: 'Submitted',
+          copy: 'Client copy', page: (i, n) => `Page ${i} of ${n}`, locale: 'en-CA', file: 'Signed-consent' },
+    tr: { agreement: 'Onay ve imza', guardian: 'Veli / vasi', client: 'Danışan', name: 'Ad Soyad',
+          relOf: r => ` (danışanın ${r})`, clientNameBy: 'İmzalayanın yazdığı danışan adı', signedEl: 'Elektronik olarak imzalandı',
+          typed: ' (imza, ad yazılarak oluşturuldu)', record: 'Elektronik kayıt', therapist: 'Terapist', submitted: 'Gönderim',
+          copy: 'Danışan kopyası', page: (i, n) => `Sayfa ${i} / ${n}`, locale: 'tr-TR', file: 'Imzali-onam' }
+  };
+
+  async function downloadConsentCopy(btn){
+    const c = req && req.consent, pc = lastSubmitted && lastSubmitted.consent;
+    if(!c || !pc) return;
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = L.preparing;
+    try{
+      await loadJsPdf();
+      const P = CONSENT_PDF_TEXT[LANG] || CONSENT_PDF_TEXT.en;
+      const blocks = consentHtmlToBlocks(c.html);
+      const w = await makePdfWriter({ italic: blocks.some(b => b.runs.some(r => r.i)) });
+      blocks.forEach(b=>{
+        if(b.type === 'h'){ w.space(1.5); w.ensure(12); w.rich(b.runs, { size:11.5, bold:true, gap:1.6 }); }
+        else if(b.type === 'li') w.rich(b.runs, { indent:4, gap:1.2 });
+        else w.rich(b.runs, { gap:2.6 });
+      });
+      w.rule();
+      w.ensure(60);
+      w.text(P.agreement, { size:12, bold:true, gap:2 });
+      (c.checks || []).forEach((t,i)=> w.text(`${pc.checks && pc.checks[i] ? '[x]' : '[ ]'} ${t}`, { gap:2.4 }));
+      const when = ms => new Date(ms).toLocaleString(P.locale, { year:'numeric', month:'long', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short' });
+      (pc.signers || []).forEach(sg=>{
+        w.ensure(48);
+        w.space(2);
+        w.text(sg.role === 'guardian' ? P.guardian : P.client, { size:10, bold:true, gap:1 });
+        if(/^data:image\/png;base64,/.test(sg.signature || '')) w.image(sg.signature, 62);
+        w.text(`${P.name}: ${sg.name}${sg.relationship ? P.relOf(sg.relationship) : ''}`, { size:10, gap:0.8 });
+        if(sg.clientName) w.text(`${P.clientNameBy}: ${sg.clientName}`, { size:10, gap:0.8 });
+        w.text(`${P.signedEl}${sg.signatureMethod === 'typed' ? P.typed : ''}: ${when(new Date(sg.signedAt).getTime())}`, { size:9.5, color:80, gap:2 });
+      });
+      const t = req.therapist || {};
+      w.rule();
+      w.text(P.record, { size:9.5, bold:true, gap:1.2 });
+      [ `${P.therapist}: ${t.name || ''}${t.credential ? ', ' + t.credential : ''} — ${req.practice || 'İki Therapy'}`,
+        `${P.submitted}: ${when(lastSubmitted.at)}`,
+        lastSubmitted.timezone ? lastSubmitted.timezone : ''
+      ].filter(Boolean).forEach(l => w.text(l, { size:8.5, color:95, gap:0.6 }));
+      w.footers(`${c.title || L.consent} — ${P.copy}`, P.page);
+      const d = new Date(lastSubmitted.at);
+      const pad = n => String(n).padStart(2, '0');
+      w.doc.save(`${P.file}-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.pdf`);
+      btn.disabled = false; btn.textContent = label;
+    }catch(e){
+      console.error('PDF could not be created', e);
+      btn.disabled = false; btn.textContent = label;
+      const box = document.getElementById('copyError');
+      if(box){ box.textContent = L.copyFailed; box.hidden = false; }
+    }
   }
 
   function scaleText(id){
@@ -705,6 +999,7 @@
       });
       batch.set(doc(db, 'users', personId, 'formRequests', token, 'status', 'done'), { done: true });
       await batch.commit();
+      lastSubmitted = { consent: payload.consent || null, at: Date.now(), timezone: payload.timezone };
     }catch(e){
       btn.disabled = false; btn.textContent = req.consent ? L.signSubmit : L.submit;
       const denied = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
@@ -718,6 +1013,10 @@
       <section class="card center">
         <h2>${esc(L.submittedT)}</h2>
         <p class="sub">${esc(L.received((req.therapist && req.therapist.name) || L.yourTherapist))}</p>
+        ${lastSubmitted && lastSubmitted.consent ? `
+        <button type="button" class="submit-btn" id="copyBtn" style="margin-top:18px;">${esc(L.downloadCopy)}</button>
+        <p class="sub" style="margin-top:8px; font-size:13px;">${esc(L.copyNote)}</p>
+        <div id="copyError" class="error-box" hidden></div>` : ''}
       </section>
       ${selfHarmFlag ? `
       <section class="support" role="alert">
@@ -726,6 +1025,8 @@
         <p><a href="tel:988">${esc(L.support988)}</a>${esc(L.support988b)}</p>
         <p><a href="tel:911">${esc(L.support911)}</a>${esc(L.support911b)}</p>
       </section>` : ''}`;
+    const copyBtn = document.getElementById('copyBtn');
+    if(copyBtn) copyBtn.addEventListener('click', ()=> downloadConsentCopy(copyBtn));
     window.scrollTo(0, 0);
   }
 
