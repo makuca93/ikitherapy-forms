@@ -252,6 +252,8 @@
     }
   };
   let LANG = 'en', L = I18N.en;
+  // Consent forms are always in English, whatever language the rest of the page uses.
+  const CL = I18N.en;
   function setLang(l){
     LANG = l === 'tr' ? 'tr' : 'en'; L = I18N[LANG];
     document.documentElement.lang = LANG;
@@ -636,7 +638,7 @@
     btn.disabled = true; btn.textContent = L.preparing;
     try{
       await loadJsPdf();
-      const P = CONSENT_PDF_TEXT[LANG] || CONSENT_PDF_TEXT.en;
+      const P = CONSENT_PDF_TEXT.en; // consent copy is always English
       const blocks = consentHtmlToBlocks(c.html);
       const w = await makePdfWriter({ italic: blocks.some(b => b.runs.some(r => r.i)) });
       blocks.forEach(b=>{
@@ -665,7 +667,7 @@
         `${P.submitted}: ${when(lastSubmitted.at)}`,
         lastSubmitted.timezone ? lastSubmitted.timezone : ''
       ].filter(Boolean).forEach(l => w.text(l, { size:8.5, color:95, gap:0.6 }));
-      w.footers(`${c.title || L.consent} — ${P.copy}`, P.page);
+      w.footers(`${c.title || CL.consent} — ${P.copy}`, P.page);
       const d = new Date(lastSubmitted.at);
       const pad = n => String(n).padStart(2, '0');
       w.doc.save(`${P.file}-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.pdf`);
@@ -730,21 +732,21 @@
     return `
     <div class="signer ${i > 0 ? 'locked' : ''}" data-signer="${i}">
       <div class="signer-head">
-        <strong>${isGuardian ? esc(L.guardianSig) : (req.signers.length > 1 ? `${esc(L.sigNofM(i+1, req.signers.length))}${s.name ? ' — ' + esc(s.name) : ''}` : esc(L.yourSig))}</strong>
-        <span class="signer-state">${i > 0 ? esc(L.waiting) : ''}</span>
+        <strong>${isGuardian ? esc(CL.guardianSig) : (req.signers.length > 1 ? `${esc(CL.sigNofM(i+1, req.signers.length))}${s.name ? ' — ' + esc(s.name) : ''}` : esc(CL.yourSig))}</strong>
+        <span class="signer-state">${i > 0 ? esc(CL.waiting) : ''}</span>
       </div>
-      <label class="field" for="name_${i}">${esc(isGuardian ? L.guardianName : L.fullName)}</label>
+      <label class="field" for="name_${i}">${esc(isGuardian ? CL.guardianName : CL.fullName)}</label>
       <input type="text" id="name_${i}" autocomplete="name" ${i > 0 ? 'disabled' : ''}>
-      ${isGuardian ? `<label class="field" for="rel_${i}">${esc(L.relLabel)}</label><input type="text" id="rel_${i}" placeholder="${esc(L.relPh)}">
-      <label class="field" for="cname_${i}">${esc(L.clientNameLabel)}</label><input type="text" id="cname_${i}">` : ''}
+      ${isGuardian ? `<label class="field" for="rel_${i}">${esc(CL.relLabel)}</label><input type="text" id="rel_${i}" placeholder="${esc(CL.relPh)}">
+      <label class="field" for="cname_${i}">${esc(CL.clientNameLabel)}</label><input type="text" id="cname_${i}">` : ''}
       <div class="sig-modes">
-        <button type="button" class="sig-mode active" data-sigmode="draw" data-i="${i}">${esc(L.draw)}</button>
-        <button type="button" class="sig-mode" data-sigmode="type" data-i="${i}">${esc(L.type)}</button>
+        <button type="button" class="sig-mode active" data-sigmode="draw" data-i="${i}">${esc(CL.draw)}</button>
+        <button type="button" class="sig-mode" data-sigmode="type" data-i="${i}">${esc(CL.type)}</button>
       </div>
-      <label class="field" id="padlabel_${i}" for="typed_${i}">${esc(L.drawHint)}</label>
+      <label class="field" id="padlabel_${i}" for="typed_${i}">${esc(CL.drawHint)}</label>
       <input type="text" id="typed_${i}" autocomplete="off" hidden>
-      <div class="pad-wrap"><canvas id="pad_${i}"></canvas><div class="pad-hint">${esc(L.padDraw)}</div></div>
-      <div class="pad-actions"><span>${esc(L.date)}: ${new Date().toLocaleDateString(L.locale, { year:'numeric', month:'long', day:'numeric' })}</span><button type="button" class="link-btn" data-clear="${i}">${esc(L.clear)}</button></div>
+      <div class="pad-wrap"><canvas id="pad_${i}"></canvas><div class="pad-hint">${esc(CL.padDraw)}</div></div>
+      <div class="pad-actions"><span>${esc(CL.date)}: ${new Date().toLocaleDateString(CL.locale, { year:'numeric', month:'long', day:'numeric' })}</span><button type="button" class="link-btn" data-clear="${i}">${esc(CL.clear)}</button></div>
     </div>`;
   }
 
@@ -758,14 +760,14 @@
     if(c){
       html += `
       <section class="card" id="consentCard">
-        <h2>${esc(c.title || L.consent)}</h2>
+        <h2>${esc(c.title || CL.consent)}</h2>
         <div class="consent-text">${sanitizeConsentHtml(c.html)}</div>
-        <div class="sign-title">${esc(L.agreement)}</div>
+        <div class="sign-title">${esc(CL.agreement)}</div>
         <div id="checks">
           ${(c.checks||[]).map((t,i)=>`<label class="check-row"><input type="checkbox" data-check="${i}"><span>${esc(t)}</span></label>`).join('')}
         </div>
-        ${req.signers.length > 1 ? `<p class="sub" style="margin-top:12px;">${esc(L.seqNote)}</p>` : ''}
-        ${(req.twoSigners || req.coSignerName) ? `<p class="sub" style="margin-top:12px;">${esc(L.partnerNote)}</p>` : ''}
+        ${req.signers.length > 1 ? `<p class="sub" style="margin-top:12px;">${esc(CL.seqNote)}</p>` : ''}
+        ${(req.twoSigners || req.coSignerName) ? `<p class="sub" style="margin-top:12px;">${esc(CL.partnerNote)}</p>` : ''}
         ${req.signers.map(signerHtml).join('')}
       </section>`;
     }
@@ -795,7 +797,7 @@
         app.querySelectorAll(`[data-sigmode][data-i="${i}"]`).forEach(x => x.classList.toggle('active', x === b));
         pads[i].setMode(mode);
         typed.hidden = mode !== 'type';
-        document.getElementById(`padlabel_${i}`).textContent = mode === 'type' ? L.typeHint : L.drawHint;
+        document.getElementById(`padlabel_${i}`).textContent = mode === 'type' ? CL.typeHint : CL.drawHint;
         if(mode === 'type'){
           if(!typed.value) typed.value = document.getElementById(`name_${i}`).value.trim();
           pads[i].setTyped(typed.value);
@@ -830,7 +832,7 @@
       document.getElementById(`typed_${i}`).disabled = !prevDone;
       el.querySelectorAll('.sig-mode').forEach(x => { x.disabled = !prevDone; });
       pads[i].setEnabled(prevDone);
-      el.querySelector('.signer-state').textContent = !prevDone ? L.waiting : (done ? L.signed : '');
+      el.querySelector('.signer-state').textContent = !prevDone ? CL.waiting : (done ? CL.signed : '');
       prevDone = done;
     });
   }
@@ -893,7 +895,7 @@
         mode = m; typedText = ''; ink = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         hint.hidden = false;
-        hint.textContent = m === 'type' ? L.padType : L.padDraw;
+        hint.textContent = m === 'type' ? CL.padType : CL.padDraw;
         canvas.parentElement.classList.toggle('typed', m === 'type');
       },
       setTyped(text){
