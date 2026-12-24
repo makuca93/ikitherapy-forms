@@ -114,6 +114,13 @@
   .support h3{margin:0 0 6px; font-size:16.5px;}
   .support p{margin:0 0 8px; font-size:15px;}
   .support a{color:#7a4a12; font-weight:600;}
+  .letter-langs{display:flex; gap:8px; margin-top:12px;}
+  .letter-lang{flex:1; min-height:44px; border:1px solid var(--card-line); border-radius:8px; background:#fff; color:var(--ink); font:inherit; font-size:15px; cursor:pointer;}
+  .letter-lang[aria-pressed="true"]{background:var(--green-bg); border-color:var(--green); font-weight:600;}
+  .letter-box{border:1px solid var(--card-line); border-radius:10px; padding:14px 16px; margin-top:12px; font-size:15px; background:#fff;}
+  .letter-box p{margin:0 0 10px;}
+  .letter-box p:last-child{margin-bottom:0;}
+  .letter-li{padding-left:16px;}
   .center{text-align:center; padding:36px 18px;}
   .center h2{font-size:24px; margin-bottom:8px;}
   footer{max-width:680px; margin:0 auto; padding:0 16px 40px; color:var(--muted); font-size:12.5px;}
@@ -212,6 +219,8 @@
       supportT: 'Support is available right now', support1: 'Your therapist will see your answers, but not immediately. If you are thinking about harming yourself or feel unsafe:',
       support988: 'Call or text 9-8-8', support988b: ' — Suicide Crisis Helpline, available across Canada at any hour.',
       support911: 'Call 911', support911b: ' or go to the nearest emergency department if you are in immediate danger.',
+      letterTitle: 'Letter for your doctor', letterLang: 'Letter language', letterFailed: 'The PDF could not be created. Please check your internet connection and try again.', letterHow: 'Download this letter and give it to your family doctor or nurse practitioner. You can email it or bring a printed copy. If your doctor works in French, choose Français.',
+      letterDownload: 'Download the letter (PDF)', letterLast: 'If you have not downloaded it yet, save it now. This link cannot be opened again.',
       downloadCopy: 'Download your signed consent form (PDF)', copyNote: 'Save it now: for your privacy, this link cannot open your forms again later.',
       preparing: 'Preparing…', copyFailed: 'The PDF could not be created. Please check your internet connection and try again, or ask your therapist for a copy.'
     },
@@ -247,6 +256,8 @@
       supportT: 'Şu anda destek alabilirsiniz', support1: 'Terapistiniz yanıtlarınızı görecek, ancak hemen değil. Kendinize zarar vermeyi düşünüyorsanız ya da kendinizi güvende hissetmiyorsanız:',
       support988: "9-8-8'i arayın ya da mesaj gönderin", support988b: ' — Kanada genelinde günün her saati ulaşılabilen İntihar Kriz Hattı.',
       support911: "911'i arayın", support911b: ' ya da hemen tehlikedeyseniz en yakın acil servise gidin.',
+      letterTitle: 'Doktorunuz için mektup', letterLang: 'Mektubun dili', letterFailed: 'PDF oluşturulamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.', letterHow: 'Bu mektubu indirip aile hekiminize ya da nurse practitioner’ınıza verin. E-postayla gönderebilir ya da çıktısını götürebilirsiniz. Mektup doktorunuz için yazıldığından İngilizcedir; doktorunuz Fransızca çalışıyorsa Français’yi seçin.',
+      letterDownload: 'Mektubu indir (PDF)', letterLast: 'Henüz indirmediyseniz şimdi kaydedin. Bu bağlantı tekrar açılamaz.',
       downloadCopy: 'İmzalı onam formunu indir (PDF)', copyNote: 'Şimdi kaydedin: gizliliğiniz için bu bağlantı formlarınızı daha sonra tekrar açamaz.',
       preparing: 'Hazırlanıyor…', copyFailed: 'PDF oluşturulamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin ya da terapistinizden bir kopya isteyin.'
     }
@@ -620,6 +631,81 @@
     });
   }
 
+  // One-page letter to the client's doctor, on the therapist's letterhead, in English or French.
+  async function buildLetterPdf(letter, lang){
+    const w = await makePdfWriter();
+    const x = letter.langs[lang === 'fr' ? 'fr' : 'en'];
+    const pv = x.provider || {};
+    w.text(pv.practice || 'İki Therapy', { size:9.5, color:110, gap:1.2 });
+    w.text(pv.name || '', { size:15, bold:true, gap:0.6 });
+    (pv.lines || []).forEach(l => w.text(l, { size:9.5, color:80, gap:0.3 }));
+    w.space(2.5);
+    w.rule();
+    w.space(1.5);
+    w.text(new Date(letter.date).toLocaleDateString(lang === 'fr' ? 'fr-CA' : 'en-CA', { year:'numeric', month:'long', day:'numeric' }), { size:10.5, gap:4 });
+    w.text(`${x.re} ${x.title}`, { size:11, bold:true, gap:4 });
+    (x.blocks || []).forEach((b, i, all) => {
+      if(b.type === 'li') w.text(b.text, { size:10.5, indent:6, gap: all[i+1] && all[i+1].type === 'li' ? 1.6 : 3.4 });
+      else w.text(b.text, { size:10.5, gap:3.4 });
+    });
+    w.space(3);
+    w.ensure(32);
+    w.text(x.closing, { size:10.5, gap:5 });
+    w.text(pv.name || '', { size:10.5, bold:true, gap:0.4 });
+    (pv.signLines || []).forEach(l => w.text(l, { size:10.5, gap:0.4 }));
+    return w.doc;
+  }
+
+  /* ---------- Letters for the client's doctor: read here, download as PDF ---------- */
+  const letterLang = {}; // which language each letter is shown and downloaded in
+  function letterControlsHtml(i){
+    const cur = letterLang[i] || 'en';
+    return `<div class="letter-langs" role="group" aria-label="${esc(L.letterLang)}">
+        ${[['en','English'],['fr','Français']].map(([k, n]) => `<button type="button" class="letter-lang" data-letter-lang="${k}" data-i="${i}" lang="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}
+      </div>`;
+  }
+  function letterDownloadHtml(i){
+    return `<button type="button" class="submit-btn letter-dl" data-letter="${i}" style="margin-top:14px;">${esc(letterDlLabel(i))}</button>
+      <div class="error-box" data-letter-error="${i}" style="margin-top:12px;" hidden></div>`;
+  }
+  function letterDlLabel(i){ return `${L.letterDownload} · ${(letterLang[i] || 'en') === 'fr' ? 'Français' : 'English'}`; }
+  function letterBodyHtml(i){
+    const x = req.letters[i].langs[letterLang[i] || 'en'], pv = x.provider || {};
+    return `<p><strong>${esc(x.re)} ${esc(x.title)}</strong></p>
+        ${(x.blocks || []).map(b => `<p class="${b.type === 'li' ? 'letter-li' : ''}">${esc(b.text)}</p>`).join('')}
+        <p>${esc(x.closing)}<br><strong>${esc(pv.name)}</strong>${(pv.signLines || []).map(l => '<br>' + esc(l)).join('')}</p>`;
+  }
+  function lettersHtml(){
+    return (req.letters || []).map((x, i) => `
+    <section class="card">
+      <h2>${esc(L.letterTitle)}</h2>
+      <p class="sub">${esc(L.letterHow)}</p>
+      ${letterControlsHtml(i)}
+      <div class="letter-box" data-letter-body="${i}" lang="${letterLang[i] || 'en'}">${letterBodyHtml(i)}</div>
+      ${letterDownloadHtml(i)}
+    </section>`).join('');
+  }
+  function wireLetterButtons(){
+    // Switching the language changes only the letter, so answers already typed in other forms stay.
+    app.querySelectorAll('.letter-lang').forEach(btn => btn.addEventListener('click', ()=>{
+      const i = Number(btn.dataset.i);
+      letterLang[i] = btn.dataset.letterLang;
+      app.querySelectorAll(`.letter-lang[data-i="${i}"]`).forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      const body = app.querySelector(`[data-letter-body="${i}"]`);
+      if(body){ body.lang = letterLang[i]; body.innerHTML = letterBodyHtml(i); }
+      const dl = app.querySelector(`.letter-dl[data-letter="${i}"]`);
+      if(dl && !dl.disabled) dl.textContent = letterDlLabel(i);
+    }));
+    app.querySelectorAll('.letter-dl').forEach(btn => btn.addEventListener('click', async ()=>{
+      const i = Number(btn.dataset.letter), lang = letterLang[i] || 'en';
+      const err = app.querySelector(`[data-letter-error="${i}"]`);
+      err.hidden = true; btn.disabled = true; btn.textContent = L.preparing;
+      try{ await loadJsPdf(); (await buildLetterPdf(req.letters[i], lang)).save(`${req.letters[i].langs[lang].file || 'Letter'}.pdf`); }
+      catch(e){ console.error('PDF could not be created', e); err.textContent = L.letterFailed; err.hidden = false; }
+      btn.disabled = false; btn.textContent = letterDlLabel(i);
+    }));
+  }
+
   const CONSENT_PDF_TEXT = {
     en: { agreement: 'Agreement and signature', guardian: 'Parent / guardian', client: 'Client', name: 'Name',
           relOf: r => ` (${r} of the client)`, clientNameBy: "Client's name as entered by the signer", signedEl: 'Signed electronically',
@@ -755,7 +841,15 @@
     const c = req.consent;
     const respondents = req.respondents || [];
     const scales = req.scales || [];
-    let html = '';
+    let html = lettersHtml();
+    if((req.letters || []).length && !req.intake && !c && !scales.length){
+      // Only a letter: nothing to submit, and the link can be opened again until it expires.
+      document.getElementById('foot').hidden = true;
+      document.getElementById('pageTitle').textContent = L.letterTitle;
+      app.innerHTML = html;
+      wireLetterButtons();
+      return;
+    }
     if(req.intake) html += intakeHtml(req.intake);
     if(c){
       html += `
@@ -777,6 +871,7 @@
     html += `<div id="errorBox" class="error-box" hidden></div>
       <button type="button" class="submit-btn" id="submitBtn">${esc(c ? L.signSubmit : L.submit)}</button>`;
     app.innerHTML = html;
+    wireLetterButtons();
 
     if(c){
       req.signers.forEach((s,i)=>{
@@ -1020,6 +1115,12 @@
         <p class="sub" style="margin-top:8px; font-size:13px;">${esc(L.copyNote)}</p>
         <div id="copyError" class="error-box" hidden></div>` : ''}
       </section>
+      ${(req.letters || []).length ? `
+      <section class="card center">
+        <h2>${esc(L.letterTitle)}</h2>
+        <p class="sub">${esc(L.letterLast)}</p>
+        ${req.letters.map((x, i) => letterControlsHtml(i) + letterDownloadHtml(i)).join('')}
+      </section>` : ''}
       ${selfHarmFlag ? `
       <section class="support" role="alert">
         <h3>${esc(L.supportT)}</h3>
@@ -1027,6 +1128,7 @@
         <p><a href="tel:988">${esc(L.support988)}</a>${esc(L.support988b)}</p>
         <p><a href="tel:911">${esc(L.support911)}</a>${esc(L.support911b)}</p>
       </section>` : ''}`;
+    wireLetterButtons();
     const copyBtn = document.getElementById('copyBtn');
     if(copyBtn) copyBtn.addEventListener('click', ()=> downloadConsentCopy(copyBtn));
     window.scrollTo(0, 0);
