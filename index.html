@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>İki Therapy — Client Forms</title>
+<title>IKI Therapy — Client Forms</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -131,7 +131,7 @@
 <body>
 <div class="top"><div class="top-inner">
   <h1 id="pageTitle">Client forms</h1>
-  <p id="pageSub">İki Therapy</p>
+  <p id="pageSub">IKI Therapy</p>
 </div></div>
 <main id="app"><section class="card center"><p class="sub">Loading your forms…</p></section></main>
 <footer id="foot" hidden>Your answers are sent directly to your therapist's secure record. This link works once and cannot be used to view your answers afterwards.</footer>
@@ -348,7 +348,7 @@
       message(L.expiredT, L.expired);
       return;
     }
-    document.getElementById('pageSub').textContent = [req.therapist && req.therapist.name, req.practice || 'İki Therapy'].filter(Boolean).join(' · ');
+    document.getElementById('pageSub').textContent = [req.therapist && req.therapist.name, 'IKI Therapy'].filter(Boolean).join(' · ');
     if(req.respondents){ render(); return; }      // older links carry the forms directly
     if(req.needsDob){ showDobGate(); return; }
     if(await loadContent('open')) render();
@@ -636,7 +636,7 @@
     const w = await makePdfWriter();
     const x = letter.langs[lang === 'fr' ? 'fr' : 'en'];
     const pv = x.provider || {};
-    w.text(pv.practice || 'İki Therapy', { size:9.5, color:110, gap:1.2 });
+    w.text('IKI Therapy', { size:9.5, color:110, gap:1.2 });
     w.text(pv.name || '', { size:15, bold:true, gap:0.6 });
     (pv.lines || []).forEach(l => w.text(l, { size:9.5, color:80, gap:0.3 }));
     w.space(2.5);
@@ -749,7 +749,7 @@
       const t = req.therapist || {};
       w.rule();
       w.text(P.record, { size:9.5, bold:true, gap:1.2 });
-      [ `${P.therapist}: ${t.name || ''}${t.credential ? ', ' + t.credential : ''} — ${req.practice || 'İki Therapy'}`,
+      [ `${P.therapist}: ${t.name || ''}${t.credential ? ', ' + t.credential : ''} — IKI Therapy`,
         `${P.submitted}: ${when(lastSubmitted.at)}`,
         lastSubmitted.timezone ? lastSubmitted.timezone : ''
       ].filter(Boolean).forEach(l => w.text(l, { size:8.5, color:95, gap:0.6 }));
